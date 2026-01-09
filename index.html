@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ROV SPOILER | Official</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap" rel="stylesheet">
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.0.1/dist/driver.css"/>
+    <script src="https://cdn.jsdelivr.net/npm/driver.js@1.0.1/dist/driver.js.iife.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.1.3/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.1.3/firebase-firestore-compat.js"></script>
+
+    <style>
+        body { font-family: 'Kanit', sans-serif; background: #020617; color: white; min-height: 100vh; overflow: hidden; }
+        #bg-container { position: fixed; inset: 0; z-index: -1; background: #000; }
+        .bg-layer { width: 100%; height: 100%; object-fit: cover; position: absolute; transition: opacity 1.5s ease-in-out; opacity: 0; }
+        .bg-layer.active { opacity: 1; }
+        .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        
+        header { transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1); width: 100%; z-index: 100; position: fixed; left: 0; }
+        header.top { top: 0; padding: 1rem; }
+        header.bottom { bottom: 20px; top: auto; width: 92%; left: 4%; border-radius: 30px; border: 1px solid rgba(234, 179, 8, 0.4); padding: 0.8rem; box-shadow: 0 15px 40px rgba(0,0,0,0.8); }
+
+        .menu-side { transition: 0.5s; transform: translateX(-100%); z-index: 200; }
+        .menu-side.active { transform: translateX(0); }
+        
+        .nav-btn { position: relative; width: 44px; height: 44px; background: rgba(255, 255, 255, 0.05); border: 1.5px solid #eab308; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .nav-btn::after { content: attr(data-tip); position: absolute; bottom: 125%; background: #eab308; color: black; font-size: 10px; padding: 4px 8px; border-radius: 6px; white-space: nowrap; opacity: 0; pointer-events: none; transition: 0.2s; font-weight: bold; }
+        .nav-btn:hover::after { opacity: 1; }
+
+        .play-icon-shape { width: 0; height: 0; border-top: 8px solid transparent; border-bottom: 8px solid transparent; border-left: 12px solid white; margin-left: 3px; }
+        .is-playing .play-icon-shape { width: 12px; height: 12px; border: none; border-left: 3px solid white; border-right: 3px solid white; margin-left: 0; }
+        
+        .admin-input { background: #0f172a !important; border: 1px solid rgba(255,255,255,0.2) !important; color: white !important; width: 100%; padding: 12px; border-radius: 12px; margin-bottom: 10px; outline: none; display: block; }
+        
+        #permission-overlay { position: fixed; inset: 0; background: #020617; z-index: 1000; display: flex; align-items: center; justify-content: center; opacity: 1; transition: opacity 0.5s ease; }
+        .video-wrapper { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 24px; overflow: hidden; background: #000; }
+        .video-wrapper iframe { position: absolute; top: -10%; left: -10%; width: 120%; height: 120%; }
+    </style>
+</head>
+<body>
+
+    <div id="permission-overlay">
+        <div class="glass p-10 rounded-[40px] text-center max-w-sm border-yellow-500/20 shadow-2xl">
+            <h2 class="text-3xl font-bold text-yellow-500 mb-6 tracking-widest">ROV SPOILER</h2>
+            <button id="start-btn" onclick="startApp()" class="bg-yellow-500 text-black w-full py-4 rounded-2xl font-bold shadow-lg hover:bg-yellow-400 active:scale-95 transition uppercase">เข้าสู่เว็บไซต์</button>
+        </div>
+    </div>
+
+    <div id="bg-container"></div>
+    <audio id="bg-music" loop></audio>
+
+    <header id="main-header" class="glass top">
+        <div class="flex justify-between items-center max-w-4xl mx-auto">
+            <div class="flex items-center gap-3">
+                <button id="step-menu" onclick="toggleMenu()" class="text-2xl">☰</button>
+                <h1 class="font-bold text-yellow-500 text-sm uppercase">ROV SPOILER</h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="step-live" onclick="openLive()" class="nav-btn text-xl" data-tip="ถ้วยรางวัล">🏆</button>
+                <button id="step-music" onclick="toggleMusic()" class="nav-btn" data-tip="เพลงประกอบ"><div class="play-icon-shape"></div></button>
+                <button id="step-admin" onclick="checkAdmin()" class="opacity-10 text-[8px] ml-2">ADMIN</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="scroll-container" class="max-w-2xl mx-auto p-4 pt-28 pb-32 overflow-y-auto h-screen">
+        <div id="content-area"></div>
+    </main>
+
+    <div id="announce-modal" class="fixed inset-0 bg-black/90 z-[400] flex items-center justify-center p-6 hidden">
+        <div class="glass max-w-md w-full rounded-[40px] overflow-hidden relative border border-yellow-500/30">
+            <button onclick="closePop()" class="absolute top-5 right-5 bg-white/10 w-8 h-8 rounded-full z-20">✕</button>
+            <div id="pop-content" onclick="handlePopClick()"></div>
+        </div>
+    </div>
+
+    <div id="live-modal" class="fixed inset-0 bg-black/95 z-[300] flex items-center justify-center p-4 hidden">
+        <div class="glass max-w-2xl w-full rounded-[35px] overflow-hidden relative">
+            <button onclick="closeLive()" class="absolute top-5 right-5 bg-red-600 text-white w-8 h-8 rounded-full z-10">✕</button>
+            <div id="live-content" class="p-6 text-center"></div>
+        </div>
+    </div>
+
+    <div id="sidebar" class="fixed inset-y-0 left-0 w-72 glass menu-side p-8">
+        <h2 class="font-bold text-yellow-500 mb-8 uppercase border-b border-white/10 pb-2">Menu</h2>
+        <div class="space-y-3">
+            <button onclick="changeView('update')" class="w-full text-left p-4 rounded-xl hover:bg-yellow-500/10 border border-white/5">🔥 ข่าวสาร</button>
+            <button onclick="changeView('spoiler')" class="w-full text-left p-4 rounded-xl hover:bg-yellow-500/10 border border-white/5">🔍 สปอยล์</button>
+        </div>
+    </div>
+
+    <div id="admin-panel" class="fixed inset-0 bg-[#020617] z-[500] hidden overflow-y-auto p-6">
+        <div class="max-w-xl mx-auto">
+            <div class="flex justify-between items-center mb-8"><h2 class="text-xl font-bold text-yellow-500 uppercase">Control</h2><button onclick="closeAdmin()" class="text-3xl">&times;</button></div>
+            <select id="admin-category" class="admin-input" onchange="switchAdminView()">
+                <option value="update">🔥 ข่าวสาร</option>
+                <option value="spoiler">🔍 สปอยล์</option>
+                <option value="announcement">📢 ประกาศ (ป๊อปอัป)</option>
+                <option value="playlist">🎵 เพลง</option>
+                <option value="backgrounds">🖼️ พื้นหลัง</option>
+                <option value="live_config">🏆 ตั้งค่าไลฟ์</option>
+            </select>
+            <div id="admin-form" class="bg-slate-900/50 p-6 rounded-3xl border border-white/10">
+                <div id="standard-inputs">
+                    <input type="text" id="post-title" placeholder="หัวข้อ" class="admin-input">
+                    <input type="text" id="post-media" placeholder="URL สื่อ" class="admin-input">
+                    <textarea id="post-desc" placeholder="คำอธิบาย" class="admin-input h-24"></textarea>
+                    <div id="link-category-wrapper" class="hidden mt-2 p-4 bg-yellow-500/5 rounded-2xl border border-yellow-500/20">
+                        <label class="text-[10px] text-yellow-500 font-bold uppercase">เมื่อคลิกภาพให้ไปที่:</label>
+                        <select id="post-link" class="admin-input mt-2">
+                            <option value="">-- ไม่เชื่อมต่อ --</option>
+                            <option value="update">หน้าข่าวสาร</option>
+                            <option value="spoiler">หน้าสปอยล์</option>
+                            <option value="live_btn">เปิดถ้วยรางวัล (Live)</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="live-inputs" class="hidden">
+                    <input type="text" id="live-url" placeholder="YouTube Live URL" class="admin-input">
+                    <div class="flex gap-4"><button onclick="setLiveStatus(true)" class="flex-1 bg-green-600 p-4 rounded-xl font-bold">เปิดไลฟ์</button><button onclick="setLiveStatus(false)" class="flex-1 bg-red-600 p-4 rounded-xl font-bold">ปิดไลฟ์</button></div>
+                </div>
+                <button onclick="handleSave()" class="w-full bg-yellow-600 p-4 rounded-xl font-bold mt-4 shadow-lg">บันทึก</button>
+            </div>
+            <div id="admin-list" class="mt-8 space-y-2 pb-20"></div>
+        </div>
+    </div>
+
+    <script>
+        // 1. Firebase Config (เช็คให้ดีนะครับ)
+        const firebaseConfig = { apiKey: "AIzaSyAM_-js-3AG4QRpDbyMEiwcxyBlFLr1Pfc", authDomain: "tan-apk-store.firebaseapp.com", projectId: "tan-apk-store", appId: "1:611968099174:web:ba65f62eae8aabb9329ea7" };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        let musicFiles = [], bgFiles = [], curM = 0, curB = 0, isMPlay = false, curV = 'update', imgTimer, liveData = { active: false, url: '' }, popTarget = "";
+
+        // --- ระบบเปิดเข้าเว็บ (แก้ไขให้เสถียร) ---
+        function startApp() {
+            // ซ่อน Overlay ทันที
+            const overlay = document.getElementById('permission-overlay');
+            overlay.style.opacity = '0';
+            setTimeout(() => overlay.style.display = 'none', 500);
+
+            // โหลดข้อมูลตามมา
+            initData();
+            
+            // เริ่มแนะนำปุ่ม
+            setTimeout(startTutorial, 1500);
+        }
+
+        function initData() {
+            loadBGs();
+            loadMusics(true);
+            loadPageContent();
+            loadLiveData();
+            loadPop();
+        }
+
+        function startTutorial() {
+            if (localStorage.getItem('tour_v5_done')) return;
+            const driver = window.driver.js.driver;
+            const driverObj = driver({
+                showProgress: true,
+                steps: [
+                    { element: '#step-menu', popover: { title: 'เมนูหลัก', description: 'เลือกดูข่าวสารหรือสปอยล์ได้ที่นี่' } },
+                    { element: '#step-live', popover: { title: 'ไลฟ์สด', description: 'ชมการแข่งขันถ้วยรางวัลแบบสดๆ' } },
+                    { element: '#step-music', popover: { title: 'เครื่องเล่นเพลง', description: 'เปิด/ปิดเพลงประกอบเว็บไซต์' } }
+                ],
+                onDeselected: () => localStorage.setItem('tour_v5_done', 'true')
+            });
+            driverObj.drive();
+        }
+
+        // --- ระบบ Floating Header ---
+        const scrollContainer = document.getElementById('scroll-container');
+        scrollContainer.addEventListener('scroll', () => {
+            const header = document.getElementById('main-header');
+            if (scrollContainer.scrollTop > 80) header.classList.replace('top', 'bottom');
+            else header.classList.replace('bottom', 'top');
+        });
+
+        // --- ระบบประกาศ & Linker ---
+        function loadPop() {
+            db.collection("announcement").orderBy("createdAt", "desc").limit(1).onSnapshot(snap => {
+                if(!snap.empty && !sessionStorage.getItem('pop_v5_shown')) {
+                    const d = snap.docs[0].data();
+                    popTarget = d.linkTo || "";
+                    document.getElementById('pop-content').innerHTML = `
+                        <div class="cursor-pointer">
+                            ${renderMedia(d.media, true)}
+                            <div class="p-6 text-center">
+                                <h2 class="text-xl font-bold text-yellow-500 mb-2">${d.title}</h2>
+                                <p class="text-gray-300 text-sm">${d.desc || ''}</p>
+                                ${popTarget ? '<p class="mt-4 text-[10px] text-yellow-500 font-bold animate-pulse">คลิกที่ภาพเพื่อไปยังหน้าต่างที่เลือก</p>' : ''}
+                            </div>
+                        </div>`;
+                    document.getElementById('announce-modal').classList.remove('hidden');
+                }
+            });
+        }
+        function handlePopClick() {
+            if(!popTarget) return;
+            if(popTarget === "live_btn") openLive();
+            else changeView(popTarget);
+            closePop();
+        }
+        function closePop() { document.getElementById('announce-modal').classList.add('hidden'); sessionStorage.setItem('pop_v5_shown', 'true'); }
+
+        // --- ระบบเพลง ---
+        function loadMusics(auto = false) {
+            db.collection("playlist").orderBy("createdAt", "asc").onSnapshot(snap => {
+                musicFiles = snap.docs.map(doc => doc.data().media);
+                if(musicFiles.length > 0 && auto) playM(0);
+            });
+        }
+        function playM(idx) {
+            const a = document.getElementById('bg-music');
+            a.src = musicFiles[idx];
+            a.play().then(() => { isMPlay = true; updateMUI(); }).catch(e => console.log("Blocked:", e));
+            a.onended = () => playM((idx + 1) % musicFiles.length);
+        }
+        function toggleMusic() {
+            const a = document.getElementById('bg-music');
+            if(a.paused) { a.play(); isMPlay = true; } else { a.pause(); isMPlay = false; }
+            updateMUI();
+        }
+        function updateMUI() { document.getElementById('main-header').classList.toggle('is-playing', isMPlay); }
+
+        // --- เนื้อหา & สื่อ ---
+        function renderMedia(url, auto = false) {
+            if (!url) return '';
+            const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:.*v=|.*\/|.*embed\/|.*shorts\/|.*live\/))([^\?&" ]+)/);
+            if (yt) return `<div class="video-wrapper"><iframe src="https://www.youtube.com/embed/${yt[1]}?autoplay=${auto?1:0}&mute=1&loop=1&playlist=${yt[1]}" frameborder="0" allow="autoplay; encrypted-media"></iframe></div>`;
+            if (url.match(/\.(mp4|webm|mov)/i)) return `<video src="${url}" ${auto ? 'autoplay' : ''} muted loop playsinline class="w-full rounded-2xl"></video>`;
+            return `<img src="${url}" class="w-full rounded-2xl shadow-lg">`;
+        }
+        function loadPageContent() {
+            db.collection(curV).orderBy("createdAt", "desc").onSnapshot(snap => {
+                document.getElementById('content-area').innerHTML = snap.docs.map(doc => `<div class="glass p-5 rounded-[30px] mb-6 text-center border-white/5"><h2 class="text-md font-bold text-yellow-500 mb-3 uppercase tracking-wide">${doc.data().title}</h2>${renderMedia(doc.data().media)}<p class="mt-3 text-gray-300 text-xs">${doc.data().desc || ''}</p></div>`).join('');
+            });
+        }
+
+        // --- แอดมิน & พื้นหลัง ---
+        function toggleMenu() { document.getElementById('sidebar').classList.toggle('active'); }
+        function changeView(v) { curV = v; loadPageContent(); if(document.getElementById('sidebar').classList.contains('active')) toggleMenu(); }
+        function checkAdmin() { if(prompt("Passcode:") === "1234แอดมิน") { document.getElementById('admin-panel').classList.remove('hidden'); switchAdminView(); } }
+        function closeAdmin() { document.getElementById('admin-panel').classList.add('hidden'); }
+        function switchAdminView() {
+            const cat = document.getElementById('admin-category').value;
+            document.getElementById('standard-inputs').classList.toggle('hidden', cat === 'live_config');
+            document.getElementById('live-inputs').classList.toggle('hidden', cat !== 'live_config');
+            document.getElementById('link-category-wrapper').classList.toggle('hidden', cat !== 'announcement');
+            loadAdminList();
+        }
+        async function handleSave() {
+            const cat = document.getElementById('admin-category').value;
+            const data = { title: document.getElementById('post-title').value, media: document.getElementById('post-media').value, desc: document.getElementById('post-desc').value, createdAt: firebase.firestore.FieldValue.serverTimestamp() };
+            if(cat === 'announcement') data.linkTo = document.getElementById('post-link').value;
+            await db.collection(cat).add(data); alert("บันทึกแล้ว!");
+        }
+        function loadAdminList() {
+            const cat = document.getElementById('admin-category').value;
+            db.collection(cat).orderBy("createdAt", "desc").onSnapshot(snap => {
+                document.getElementById('admin-list').innerHTML = snap.docs.map(doc => `<div class="flex justify-between p-3 glass rounded-xl mb-2 text-[10px]"><span>${doc.data().title}</span><button onclick="delDoc('${cat}', '${doc.id}')" class="text-red-500 font-bold">ลบ</button></div>`).join('');
+            });
+        }
+        async function delDoc(cat, id) { if(confirm("ลบไหม?")) await db.collection(cat).doc(id).delete(); }
+        function loadBGs() { db.collection("backgrounds").orderBy("createdAt", "asc").onSnapshot(snap => { bgFiles = snap.docs.map(doc => doc.data().media); if(bgFiles.length > 0) renderBGs(); }); }
+        function renderBGs() {
+            const container = document.getElementById('bg-container'); container.innerHTML = '';
+            bgFiles.forEach((url, i) => {
+                let el = document.createElement(url.match(/\.(mp4|webm|mov)/i) ? 'video' : 'img');
+                el.src = url; el.className = `bg-layer ${i === curB ? 'active' : ''}`;
+                if(el.tagName === 'VIDEO') { el.muted = true; el.playsInline = true; el.autoplay = true; el.loop = (bgFiles.length === 1); el.onended = () => { if(bgFiles.length > 1 && i === curB) nextB(); }; }
+                container.appendChild(el);
+            });
+            if(bgFiles.length > 1) manageBGTimer();
+        }
+        function nextB() { curB = (curB + 1) % bgFiles.length; renderBGs(); }
+        function manageBGTimer() { clearTimeout(imgTimer); if(!bgFiles[curB].match(/\.(mp4|webm|mov)/i)) imgTimer = setTimeout(nextB, 10000); }
+        function loadLiveData() { db.collection("config").doc("live").onSnapshot(doc => { if(doc.exists) liveData = doc.data(); }); }
+        async function setLiveStatus(st) { await db.collection("config").doc("live").set({ active: st, url: document.getElementById('live-url').value }); alert("อัปเดตไลฟ์แล้ว"); }
+        function openLive() {
+            const content = document.getElementById('live-content');
+            if(liveData.active && liveData.url) content.innerHTML = `<h2 class="text-lg font-bold text-yellow-500 mb-4 uppercase">🔴 LIVE STREAM</h2>${renderMedia(liveData.url, true)}`;
+            else content.innerHTML = `<div class="py-10 text-6xl mb-4">🏆</div><h2 class="text-base font-bold text-white uppercase tracking-widest">ไม่มีการถ่ายทอดสด</h2>`;
+            document.getElementById('live-modal').classList.remove('hidden');
+        }
+        function closeLive() { document.getElementById('live-modal').classList.add('hidden'); }
+    </script>
+</body>
+</html>
